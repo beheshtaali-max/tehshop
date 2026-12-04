@@ -273,10 +273,12 @@ class OpenVPN3Service : VpnService() {
             "DISCONNECTED", "TUN_DOWN" -> {
                 stopTrafficPolling(VpnTrafficConstants.STATE_DISCONNECTED)
                 onOpenVpnEventBroadcast("DISCONNECTED", info)
+                handler.post { stopTunnel() }
             }
             "ERROR", "FATAL_ERROR" -> {
                 stopTrafficPolling(VpnTrafficConstants.STATE_ERROR)
                 onOpenVpnEventBroadcast("ERROR", info)
+                handler.post { stopTunnel() }
             }
             else -> {
                 onOpenVpnEventBroadcast("CONNECTING", "$name $info")
