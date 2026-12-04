@@ -88,6 +88,7 @@ class ServersViewModel(
                 ProtocolType.V2RAY -> getV2rayTcpPing(config)
                 ProtocolType.SSH -> getSshTcpPing(config, fallbackIp)
                 ProtocolType.CISCO -> getCiscoTcpPing(config, fallbackIp)
+                ProtocolType.OPENVPN -> getOpenVpnTcpPing(config)
                 else -> PING_NOT_AVAILABLE
             }
             pingCache[cacheKey] = ping
@@ -179,6 +180,64 @@ class ServersViewModel(
             Log.e(TAG, "Cisco TCP ping failed host=${endpoint.host} port=${endpoint.port}", t)
             PING_NOT_AVAILABLE
         }
+    }
+
+
+    private fun getOpenVpnTcpPing(config: String): Long {
+        val text = decryptOrRaw(config)
+        val lines = text.lineSequence()
+            .map { it.substringBefore('#').substringBefore(';').trim() }
+            .filter { it.isNotBlank() }
+
+        val globalProto = lines.firstOrNull {
+            it.startsWith("proto ", ignoreCase = true)
+        }?.split(Regex("\\s+"))?.getOrNull(1)?.lowercase().orEmpty()
+
+        val endpoints = lines.mapNotNull { line ->
+            val parts = line.split(Regex("\\s+"))
+            if (!parts.firstOrNull().equals("remote", ignoreCase = true)) {
+                return@mapNotNull null
+            }
+
+            val host = parts.getOrNull(1)?.trim().orEmpty()
+            if (host.isBlank()) return@mapNotNull null
+
+            val rawPort = parts.getOrNull(2)
+            val parsedPort = rawPort?.toIntOrNull()
+            val port = parsedPort ?: 1194
+            val remoteProto = if (parsedPort != null) {
+                parts.getOrNull(3).orEmpty()
+            } else {
+                rawPort.orEmpty()
+            }.lowercase()
+
+            if (port !in 1..65535) return@mapNotNull null
+
+            val tcp = remoteProto.startsWith("tcp") ||
+                globalProto.startsWith("tcp")
+
+            if (tcp) SshEndpoint(host, port) else null
+        }.distinctBy { "${it.host}:${it.port}" }
+
+        if (endpoints.isEmpty()) return PING_NOT_AVAILABLE
+
+        var best = Long.MAX_VALUE
+        for (endpoint in endpoints) {
+            val result = runCatching {
+                val started = System.nanoTime()
+                Socket().use {
+                    it.connect(
+                        InetSocketAddress(endpoint.host, endpoint.port),
+                        SSH_PING_TIMEOUT_MS
+                    )
+                }
+                ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
+            }.getOrNull()
+
+            if (result != null && result < best) best = result
+        }
+
+        return if (best == Long.MAX_VALUE) PING_NOT_AVAILABLE else best
     }
 
     private fun decryptOrRaw(value: String): String {

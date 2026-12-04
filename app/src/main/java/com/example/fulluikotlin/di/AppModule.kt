@@ -5,6 +5,7 @@ import com.example.fulluikotlin.infrastructure.network.NetworkConnectivityChecke
 import com.example.fulluikotlin.infrastructure.vpn.VpnOrchestrator
 import com.example.fulluikotlin.infrastructure.vpn.traffic.VpnUsageTracker
 import com.example.fulluikotlin.infrastructure.vpn.adapters.V2rayAdapter
+import com.example.fulluikotlin.infrastructure.vpn.adapters.OpenVPNAdapter
 import com.example.fulluikotlin.infrastructure.vpn.adapters.SSHAdapter
 import com.example.fulluikotlin.infrastructure.vpn.adapters.CiscoAdapter
 import com.example.fulluikotlin.ui.main.MainViewModel
@@ -33,6 +34,7 @@ val appModule = module {
 
     // VPN Adapters
     factory { V2rayAdapter(androidContext(), get(), get()) }
+    factory { OpenVPNAdapter(androidContext(), get(), get()) }
     factory { SSHAdapter(androidContext(), get(), get()) }
     factory { CiscoAdapter(androidContext(), get(), get()) }
 

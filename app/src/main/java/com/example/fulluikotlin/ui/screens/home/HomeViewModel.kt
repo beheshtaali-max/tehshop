@@ -30,7 +30,11 @@ import dev.dev7.lib.v2ray.V2rayController
 import dev.dev7.lib.v2ray.interfaces.RealDelayTestListener
 import dev.dev7.lib.v2ray.model.RealDelayTestConfig
 import dev.dev7.lib.v2ray.model.RealDelayTestHandle
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +43,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface SmartServerSearchState {
     data object Idle : SmartServerSearchState
@@ -106,6 +111,7 @@ class HomeViewModel(
     private var smartBestServer: Server? = null
     private var pendingSmartServerConnection: Server? = null
     private var smartScanGeneration = 0L
+    private var openVpnSmartJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -194,10 +200,10 @@ class HomeViewModel(
                     return@launch
                 }
 
-                if (protocol == ProtocolType.V2RAY) {
-                    startV2raySmartSearch(activity)
-                } else {
-                    connectRandomSmartServer(activity, protocol)
+                when (protocol) {
+                    ProtocolType.V2RAY -> startV2raySmartSearch(activity)
+                    ProtocolType.OPENVPN -> startOpenVpnSmartSearch(activity)
+                    else -> connectRandomSmartServer(activity, protocol)
                 }
                 return@launch
             }
@@ -229,6 +235,164 @@ class HomeViewModel(
         _smartResolvedServer.value = selected
         connectResolvedServer(selected, protocol, activity)
     }
+
+
+    private fun startOpenVpnSmartSearch(activity: Activity) {
+        if (openVpnSmartJob?.isActive == true) return
+
+        if (!NotificationPermissionHelper.ensurePermission(activity)) {
+            showUserMessage("برای اتصال VPN باید اجازه نمایش نوتیفیکیشن را فعال کنید.")
+            return
+        }
+
+        val candidates = serverDataStore.getServers()
+            .filter {
+                it.protocol == ProtocolType.OPENVPN && it.config.isNotBlank()
+            }
+
+        if (candidates.isEmpty()) {
+            _smartSearchState.value = SmartServerSearchState.Error(
+                "برای OpenVPN سرور قابل بررسی وجود ندارد."
+            )
+            return
+        }
+
+        cancelSmartSearchInternal(clearDialog = false)
+        val generation = ++smartScanGeneration
+        _smartResolvedServer.value = null
+
+        _smartSearchState.value = SmartServerSearchState.Searching(
+            completed = 0,
+            total = candidates.size
+        )
+
+        openVpnSmartJob = viewModelScope.launch {
+            try {
+                var bestServer: Server? = null
+                var bestDelay = Long.MAX_VALUE
+
+                for ((index, server) in candidates.withIndex()) {
+                    if (generation != smartScanGeneration) return@launch
+
+                    val config = runCatching {
+                        Crypto.decryptThis(server.config).trim()
+                    }.getOrElse {
+                        server.config.trim()
+                    }
+
+                    val delay = withContext(Dispatchers.IO) {
+                        getOpenVpnSmartTcpPing(config)
+                    }
+
+                    if (delay > 0L && delay < bestDelay) {
+                        bestDelay = delay
+                        bestServer = server
+                    }
+
+                    _smartSearchState.value = SmartServerSearchState.Searching(
+                        completed = index + 1,
+                        total = candidates.size,
+                        bestServerName = bestServer?.servername,
+                        bestDelayMs = if (bestServer != null) bestDelay else -1L
+                    )
+                }
+
+                if (generation != smartScanGeneration) return@launch
+
+                val selected = bestServer
+                if (selected == null) {
+                    _smartSearchState.value = SmartServerSearchState.Error(
+                        "هیچ سرور TCP قابل دسترسی برای OpenVPN پیدا نشد."
+                    )
+                    return@launch
+                }
+
+                Log.d(
+                    TAG,
+                    "OpenVPN smart selected=${selected.servername}, ping=${bestDelay}ms"
+                )
+
+                _smartResolvedServer.value = selected
+                _smartSearchState.value = SmartServerSearchState.Idle
+
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    connectResolvedServer(selected, ProtocolType.OPENVPN, activity)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.e(TAG, "OpenVPN smart scan failed", t)
+                if (generation == smartScanGeneration) {
+                    _smartSearchState.value = SmartServerSearchState.Error(
+                        "بررسی هوشمند سرورهای OpenVPN ناموفق بود."
+                    )
+                }
+            } finally {
+                if (generation == smartScanGeneration) {
+                    openVpnSmartJob = null
+                }
+            }
+        }
+    }
+
+    private fun getOpenVpnSmartTcpPing(config: String): Long {
+        val lines = config.lineSequence()
+            .map { it.substringBefore('#').substringBefore(';').trim() }
+            .filter { it.isNotBlank() }
+
+        val globalProto = lines.firstOrNull {
+            it.startsWith("proto ", ignoreCase = true)
+        }?.split(Regex("\\s+"))?.getOrNull(1)?.lowercase().orEmpty()
+
+        val endpoints = lines.mapNotNull { line ->
+            val parts = line.split(Regex("\\s+"))
+            if (!parts.firstOrNull().equals("remote", ignoreCase = true)) {
+                return@mapNotNull null
+            }
+
+            val host = parts.getOrNull(1)?.trim().orEmpty()
+            if (host.isBlank()) return@mapNotNull null
+
+            val rawPort = parts.getOrNull(2)
+            val parsedPort = rawPort?.toIntOrNull()
+            val port = parsedPort ?: 1194
+            val remoteProto = if (parsedPort != null) {
+                parts.getOrNull(3).orEmpty()
+            } else {
+                rawPort.orEmpty()
+            }.lowercase()
+
+            if (port !in 1..65535) return@mapNotNull null
+
+            if (remoteProto.startsWith("tcp") || globalProto.startsWith("tcp")) {
+                OpenVpnEndpoint(host, port)
+            } else {
+                null
+            }
+        }.distinctBy { "${it.host}:${it.port}" }
+
+        if (endpoints.isEmpty()) return -1L
+
+        var best = Long.MAX_VALUE
+        for (endpoint in endpoints) {
+            val delay = runCatching {
+                val started = System.nanoTime()
+                Socket().use {
+                    it.connect(
+                        InetSocketAddress(endpoint.host, endpoint.port),
+                        2500
+                    )
+                }
+                ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
+            }.getOrNull()
+
+            if (delay != null && delay < best) best = delay
+        }
+
+        return if (best == Long.MAX_VALUE) -1L else best
+    }
+
+    private data class OpenVpnEndpoint(val host: String, val port: Int)
 
     private suspend fun startV2raySmartSearch(activity: Activity) {
         if (_smartSearchState.value is SmartServerSearchState.Searching) return
@@ -403,6 +567,14 @@ class HomeViewModel(
     }
 
     fun cancelSmartSearch() {
+        if (openVpnSmartJob?.isActive == true) {
+            openVpnSmartJob?.cancel()
+            openVpnSmartJob = null
+            pendingSmartServerConnection = null
+            _smartSearchState.value = SmartServerSearchState.Idle
+            return
+        }
+
         pendingSmartServerConnection = null
         val current = _smartSearchState.value as? SmartServerSearchState.Searching
         if (current != null) {
@@ -484,6 +656,9 @@ class HomeViewModel(
     }
 
     private fun cancelSmartSearchInternal(clearDialog: Boolean) {
+        openVpnSmartJob?.cancel()
+        openVpnSmartJob = null
+
         smartScanGeneration++
         smartCancelFallbackJob?.cancel()
         smartCancelFallbackJob = null
