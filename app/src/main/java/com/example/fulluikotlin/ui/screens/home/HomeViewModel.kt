@@ -30,8 +30,7 @@ import dev.dev7.lib.v2ray.V2rayController
 import dev.dev7.lib.v2ray.interfaces.RealDelayTestListener
 import dev.dev7.lib.v2ray.model.RealDelayTestConfig
 import dev.dev7.lib.v2ray.model.RealDelayTestHandle
-import java.net.InetSocketAddress
-import java.net.Socket
+import java.net.InetAddress
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -281,7 +280,7 @@ class HomeViewModel(
                     }
 
                     val delay = withContext(Dispatchers.IO) {
-                        getOpenVpnSmartTcpPing(config)
+                        getOpenVpnSmartUdpPing(config)
                     }
 
                     if (delay > 0L && delay < bestDelay) {
@@ -302,7 +301,7 @@ class HomeViewModel(
                 val selected = bestServer
                 if (selected == null) {
                     _smartSearchState.value = SmartServerSearchState.Error(
-                        "هیچ سرور TCP قابل دسترسی برای OpenVPN پیدا نشد."
+                        "هیچ سرور قابل دسترسی برای OpenVPN پیدا نشد."
                     )
                     return@launch
                 }
@@ -335,39 +334,31 @@ class HomeViewModel(
         }
     }
 
-    private fun getOpenVpnSmartTcpPing(config: String): Long {
-        val lines = config.lineSequence()
+    private fun getOpenVpnSmartUdpPing(config: String): Long {
+        val endpoints = config.lineSequence()
             .map { it.substringBefore('#').substringBefore(';').trim() }
             .filter { it.isNotBlank() }
-
-        val endpoints = lines.mapNotNull { line ->
-            val parts = line.split(Regex("\\s+"))
-            if (!parts.firstOrNull().equals("remote", ignoreCase = true)) {
-                return@mapNotNull null
+            .mapNotNull { line ->
+                val parts = line.split(Regex("\\s+"))
+                if (!parts.firstOrNull().equals("remote", ignoreCase = true)) {
+                    return@mapNotNull null
+                }
+                parts.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
             }
+            .distinct()
+            .toList()
 
-            val host = parts.getOrNull(1)?.trim().orEmpty()
-            if (host.isBlank()) return@mapNotNull null
-
-            val rawPort = parts.getOrNull(2)
-            val port = rawPort?.toIntOrNull() ?: 1194
-
-            if (port !in 1..65535) return@mapNotNull null
-            OpenVpnEndpoint(host, port)
-        }.distinctBy { "${it.host}:${it.port}" }
-
-        if (endpoints.none()) return -1L
+        if (endpoints.isEmpty()) return -1L
 
         var best = Long.MAX_VALUE
-        for (endpoint in endpoints) {
+
+        for (host in endpoints) {
             val delay = runCatching {
+                val address = InetAddress.getByName(host)
                 val started = System.nanoTime()
-                Socket().use {
-                    it.connect(
-                        InetSocketAddress(endpoint.host, endpoint.port),
-                        3000
-                    )
-                }
+
+                if (!address.isReachable(3000)) return@runCatching null
+
                 ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
             }.getOrNull()
 
@@ -377,7 +368,6 @@ class HomeViewModel(
         return if (best == Long.MAX_VALUE) -1L else best
     }
 
-    private data class OpenVpnEndpoint(val host: String, val port: Int)
 
     private suspend fun startV2raySmartSearch(activity: Activity) {
         if (_smartSearchState.value is SmartServerSearchState.Searching) return
