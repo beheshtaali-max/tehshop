@@ -41,4 +41,9 @@ target_compile_definitions(openvpn3 PRIVATE
 
 add_core_dependencies(openvpn3)
 
+# Android provides pthread symbols through libc; no separate libpthread exists.
+get_target_property(OPENVPN3_LINK_LIBS openvpn3 LINK_LIBRARIES)
+list(REMOVE_ITEM OPENVPN3_LINK_LIBS pthread)
+set_target_properties(openvpn3 PROPERTIES LINK_LIBRARIES "${OPENVPN3_LINK_LIBS}")
+
 target_link_libraries(openvpn3 android log)
