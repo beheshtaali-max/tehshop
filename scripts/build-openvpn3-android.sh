@@ -33,7 +33,7 @@ fi
 git -C "$VCPKG_ROOT" checkout "$BASELINE"
 "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
 
-for item in "arm64-v8a:arm64-android" "armeabi-v7a:arm-android"; do
+for item in "arm64-v8a:arm64-android" "armeabi-v7a:arm-neon-android"; do
     ABI="${item%%:*}"
     TRIPLET="${item##*:}"
 
