@@ -64,8 +64,8 @@ for item in "arm64-v8a:arm64-android" "armeabi-v7a:arm-neon-android"; do
 
     cmake --build "$ROOT/build/openvpn3/$ABI" --parallel 2
 
-    # Remove non-runtime debug information while preserving dynamic symbols.
-    "$STRIP" --strip-debug "$ROOT/build/openvpn3/$ABI/libopenvpn3.so"
+    # Remove non-runtime symbols and debug information.
+    "$STRIP" --strip-all "$ROOT/build/openvpn3/$ABI/libopenvpn3.so"
 
     mkdir -p "$ROOT/app/src/main/jniLibs/$ABI"
 

@@ -201,7 +201,7 @@ class HomeViewModel(
 
                 when (protocol) {
                     ProtocolType.V2RAY -> startV2raySmartSearch(activity)
-                    ProtocolType.OPENVPN -> startOpenVpnSmartSearch(activity)
+                    ProtocolType.OPENVPN -> connectRandomSmartServer(activity, protocol)
                     else -> connectRandomSmartServer(activity, protocol)
                 }
                 return@launch
@@ -224,7 +224,7 @@ class HomeViewModel(
     }
 
     private suspend fun connectRandomSmartServer(activity: Activity, protocol: ProtocolType) {
-        val candidates = serverDataStore.getServers().filter { it.protocol == protocol }
+        val candidates = serverDataStore.getServers().filter { it.protocol == protocol && (protocol != ProtocolType.OPENVPN || it.config.isNotBlank()) }
         if (candidates.isEmpty()) {
             showUserMessage("برای این پروتکل سروری در دسترس نیست.")
             return
