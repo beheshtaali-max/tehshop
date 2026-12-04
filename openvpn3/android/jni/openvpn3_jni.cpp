@@ -1,6 +1,6 @@
 #include <jni.h>
 #include <android/log.h>
-#include <openvpn/client/ovpncli.hpp>
+#include <ovpncli.hpp>
 
 #include <atomic>
 #include <array>
