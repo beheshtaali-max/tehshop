@@ -8,6 +8,7 @@ import com.example.fulluikotlin.domain.model.ProtocolType
 import com.example.fulluikotlin.domain.model.Server
 import com.example.fulluikotlin.ui.utils.Crypto
 import dev.dev7.lib.v2ray.V2rayController
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
@@ -88,10 +89,10 @@ class ServersViewModel(
                 ProtocolType.V2RAY -> getV2rayTcpPing(config)
                 ProtocolType.SSH -> getSshTcpPing(config, fallbackIp)
                 ProtocolType.CISCO -> getCiscoTcpPing(config, fallbackIp)
-                ProtocolType.OPENVPN -> getOpenVpnTcpPing(config)
+                ProtocolType.OPENVPN -> getOpenVpnUdpPing(config)
                 else -> PING_NOT_AVAILABLE
             }
-            pingCache[cacheKey] = ping
+            if (ping > 0L) pingCache[cacheKey] = ping
             ping
         }
     }
@@ -183,40 +184,33 @@ class ServersViewModel(
     }
 
 
-    private fun getOpenVpnTcpPing(config: String): Long {
+    /**
+     * UDP OpenVPN does not reply to arbitrary UDP probes.
+     * Measure ICMP host reachability instead of opening a TCP socket.
+     */
+    private fun getOpenVpnUdpPing(config: String): Long {
         val text = decryptOrRaw(config)
-        val lines = text.lineSequence()
+        val endpoints = text.lineSequence()
             .map { it.substringBefore('#').substringBefore(';').trim() }
             .filter { it.isNotBlank() }
-
-        val endpoints = lines.mapNotNull { line ->
-            val parts = line.split(Regex("\\s+"))
-            if (!parts.firstOrNull().equals("remote", ignoreCase = true)) {
-                return@mapNotNull null
+            .mapNotNull { line ->
+                val parts = line.split(Regex("\\s+"))
+                if (!parts.firstOrNull().equals("remote", ignoreCase = true)) {
+                    return@mapNotNull null
+                }
+                parts.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }
             }
+            .distinct()
+            .toList()
 
-            val host = parts.getOrNull(1)?.trim().orEmpty()
-            if (host.isBlank()) return@mapNotNull null
-
-            val rawPort = parts.getOrNull(2)
-            val port = rawPort?.toIntOrNull() ?: 1194
-
-            if (port !in 1..65535) return@mapNotNull null
-            SshEndpoint(host, port)
-        }.distinctBy { "${it.host}:${it.port}" }
-
-        if (endpoints.none()) return PING_NOT_AVAILABLE
+        if (endpoints.isEmpty()) return PING_NOT_AVAILABLE
 
         var best = Long.MAX_VALUE
-        for (endpoint in endpoints) {
+        for (host in endpoints) {
             val result = runCatching {
+                val address = InetAddress.getByName(host)
                 val started = System.nanoTime()
-                Socket().use {
-                    it.connect(
-                        InetSocketAddress(endpoint.host, endpoint.port),
-                        SSH_PING_TIMEOUT_MS
-                    )
-                }
+                if (!address.isReachable(SSH_PING_TIMEOUT_MS)) return@runCatching null
                 ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
             }.getOrNull()
 
