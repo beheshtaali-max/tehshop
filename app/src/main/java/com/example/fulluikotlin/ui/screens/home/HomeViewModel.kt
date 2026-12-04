@@ -340,10 +340,6 @@ class HomeViewModel(
             .map { it.substringBefore('#').substringBefore(';').trim() }
             .filter { it.isNotBlank() }
 
-        val globalProto = lines.firstOrNull {
-            it.startsWith("proto ", ignoreCase = true)
-        }?.split(Regex("\\s+"))?.getOrNull(1)?.lowercase().orEmpty()
-
         val endpoints = lines.mapNotNull { line ->
             val parts = line.split(Regex("\\s+"))
             if (!parts.firstOrNull().equals("remote", ignoreCase = true)) {
@@ -354,21 +350,10 @@ class HomeViewModel(
             if (host.isBlank()) return@mapNotNull null
 
             val rawPort = parts.getOrNull(2)
-            val parsedPort = rawPort?.toIntOrNull()
-            val port = parsedPort ?: 1194
-            val remoteProto = if (parsedPort != null) {
-                parts.getOrNull(3).orEmpty()
-            } else {
-                rawPort.orEmpty()
-            }.lowercase()
+            val port = rawPort?.toIntOrNull() ?: 1194
 
             if (port !in 1..65535) return@mapNotNull null
-
-            if (remoteProto.startsWith("tcp") || globalProto.startsWith("tcp")) {
-                OpenVpnEndpoint(host, port)
-            } else {
-                null
-            }
+            OpenVpnEndpoint(host, port)
         }.distinctBy { "${it.host}:${it.port}" }
 
         if (endpoints.none()) return -1L
@@ -380,7 +365,7 @@ class HomeViewModel(
                 Socket().use {
                     it.connect(
                         InetSocketAddress(endpoint.host, endpoint.port),
-                        2500
+                        3000
                     )
                 }
                 ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)

@@ -189,10 +189,6 @@ class ServersViewModel(
             .map { it.substringBefore('#').substringBefore(';').trim() }
             .filter { it.isNotBlank() }
 
-        val globalProto = lines.firstOrNull {
-            it.startsWith("proto ", ignoreCase = true)
-        }?.split(Regex("\\s+"))?.getOrNull(1)?.lowercase().orEmpty()
-
         val endpoints = lines.mapNotNull { line ->
             val parts = line.split(Regex("\\s+"))
             if (!parts.firstOrNull().equals("remote", ignoreCase = true)) {
@@ -203,20 +199,10 @@ class ServersViewModel(
             if (host.isBlank()) return@mapNotNull null
 
             val rawPort = parts.getOrNull(2)
-            val parsedPort = rawPort?.toIntOrNull()
-            val port = parsedPort ?: 1194
-            val remoteProto = if (parsedPort != null) {
-                parts.getOrNull(3).orEmpty()
-            } else {
-                rawPort.orEmpty()
-            }.lowercase()
+            val port = rawPort?.toIntOrNull() ?: 1194
 
             if (port !in 1..65535) return@mapNotNull null
-
-            val tcp = remoteProto.startsWith("tcp") ||
-                globalProto.startsWith("tcp")
-
-            if (tcp) SshEndpoint(host, port) else null
+            SshEndpoint(host, port)
         }.distinctBy { "${it.host}:${it.port}" }
 
         if (endpoints.none()) return PING_NOT_AVAILABLE
