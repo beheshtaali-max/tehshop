@@ -17,6 +17,12 @@ fi
 
 export ANDROID_NDK_HOME="$NDK"
 
+STRIP="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+if [ ! -x "$STRIP" ]; then
+    echo "NDK llvm-strip not found: $STRIP" >&2
+    exit 1
+fi
+
 mkdir -p "$(dirname "$OPENVPN")"
 
 if [ ! -d "$OPENVPN/.git" ]; then
@@ -57,6 +63,9 @@ for item in "arm64-v8a:arm64-android" "armeabi-v7a:arm-neon-android"; do
         -DCMAKE_BUILD_TYPE=Release
 
     cmake --build "$ROOT/build/openvpn3/$ABI" --parallel 2
+
+    # Remove non-runtime debug information while preserving dynamic symbols.
+    "$STRIP" --strip-debug "$ROOT/build/openvpn3/$ABI/libopenvpn3.so"
 
     mkdir -p "$ROOT/app/src/main/jniLibs/$ABI"
 

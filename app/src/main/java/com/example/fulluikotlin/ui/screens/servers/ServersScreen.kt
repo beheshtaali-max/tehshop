@@ -107,7 +107,7 @@ fun ServersScreen(
                             name = server.servername,
                             defaultPing = when (server.protocol) {
                                 ProtocolType.V2RAY -> "${server.serversignal} ms"
-                                ProtocolType.SSH, ProtocolType.CISCO -> "..."
+                                ProtocolType.SSH, ProtocolType.CISCO, ProtocolType.OPENVPN -> "..."
                                 else -> ""
                             },
                             ip = server.ip,
@@ -200,7 +200,7 @@ fun ServersScreen(
                         name = server.servername,
                         defaultPing = when (server.protocol) {
                             ProtocolType.V2RAY -> "${server.serversignal} ms"
-                            ProtocolType.SSH, ProtocolType.CISCO -> "..."
+                            ProtocolType.SSH, ProtocolType.CISCO, ProtocolType.OPENVPN -> "..."
                             else -> ""
                         },
                         ip = server.ip,
@@ -441,7 +441,9 @@ fun ItemsServer(
     viewModel: ServersViewModel
 ) {
     val shouldShowPing = server.protocol == ProtocolType.V2RAY ||
-        server.protocol == ProtocolType.SSH || server.protocol == ProtocolType.CISCO
+        server.protocol == ProtocolType.SSH ||
+        server.protocol == ProtocolType.CISCO ||
+        server.protocol == ProtocolType.OPENVPN
     var currentPing by remember(server.id, server.protocol) {
         mutableStateOf(if (shouldShowPing) server.defaultPing else "")
     }
@@ -452,7 +454,11 @@ fun ItemsServer(
             return@LaunchedEffect
         }
 
-        currentPing = if (server.protocol == ProtocolType.SSH || server.protocol == ProtocolType.CISCO) "..." else server.defaultPing
+        currentPing = if (
+            server.protocol == ProtocolType.SSH ||
+            server.protocol == ProtocolType.CISCO ||
+            server.protocol == ProtocolType.OPENVPN
+        ) "..." else server.defaultPing
 
         val realPing = viewModel.getRealPing(
             serverId = server.id,
