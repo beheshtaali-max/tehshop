@@ -21,7 +21,7 @@ include("${OPENVPN3_ROOT}/cmake/findcoredeps.cmake")
 function(add_ssl_library target)
     find_package(OpenSSL REQUIRED)
     target_compile_definitions(${target} PRIVATE USE_OPENSSL)
-    target_link_libraries(${target} PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+    target_link_libraries(${target} OpenSSL::SSL OpenSSL::Crypto)
 endfunction()
 
 add_library(openvpn3 SHARED
@@ -41,4 +41,4 @@ target_compile_definitions(openvpn3 PRIVATE
 
 add_core_dependencies(openvpn3)
 
-target_link_libraries(openvpn3 PRIVATE android log)
+target_link_libraries(openvpn3 android log)
