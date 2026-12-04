@@ -9,7 +9,7 @@ on:
       - feature/openvpn3-integration
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   android:
@@ -87,9 +87,30 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: ./gradlew --no-daemon :app:assembleRelease
 
-      - name: Upload Release APK
+      - name: Prepare stable APK filename
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          mapfile -t apks < <(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk')
+          test "${#apks[@]}" -eq 1
+          cp "${apks[0]}" release/TEH-VPN-1.011.apk
+          test -s release/TEH-VPN-1.011.apk
+
+      - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: TEH-VPN-1.011-Release
           if-no-files-found: error
-          path: app/build/outputs/apk/release/*.apk
+          path: release/TEH-VPN-1.011.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.011
+          name: TEH VPN 1.011
+          body: |
+            TEH VPN Android release 1.011.
+            Signed APK for Android (armeabi-v7a and arm64-v8a).
+          files: release/TEH-VPN-1.011.apk
+          fail_on_unmatched_files: true
+          make_latest: true
