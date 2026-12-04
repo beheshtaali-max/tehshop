@@ -245,29 +245,29 @@ class HomeViewModel(
             return
         }
 
-        val candidates = serverDataStore.getServers()
-            .filter {
-                it.protocol == ProtocolType.OPENVPN && it.config.isNotBlank()
-            }
-
-        if (candidates.isEmpty()) {
-            _smartSearchState.value = SmartServerSearchState.Error(
-                "برای OpenVPN سرور قابل بررسی وجود ندارد."
-            )
-            return
-        }
-
         cancelSmartSearchInternal(clearDialog = false)
         val generation = ++smartScanGeneration
         _smartResolvedServer.value = null
 
-        _smartSearchState.value = SmartServerSearchState.Searching(
-            completed = 0,
-            total = candidates.size
-        )
-
         openVpnSmartJob = viewModelScope.launch {
             try {
+                val candidates = serverDataStore.getServers()
+                    .filter {
+                        it.protocol == ProtocolType.OPENVPN && it.config.isNotBlank()
+                    }
+
+                if (candidates.isEmpty()) {
+                    _smartSearchState.value = SmartServerSearchState.Error(
+                        "برای OpenVPN سرور قابل بررسی وجود ندارد."
+                    )
+                    return@launch
+                }
+
+                _smartSearchState.value = SmartServerSearchState.Searching(
+                    completed = 0,
+                    total = candidates.size
+                )
+
                 var bestServer: Server? = null
                 var bestDelay = Long.MAX_VALUE
 
@@ -371,7 +371,7 @@ class HomeViewModel(
             }
         }.distinctBy { "${it.host}:${it.port}" }
 
-        if (endpoints.isEmpty()) return -1L
+        if (endpoints.none()) return -1L
 
         var best = Long.MAX_VALUE
         for (endpoint in endpoints) {

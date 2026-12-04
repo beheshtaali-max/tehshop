@@ -219,7 +219,7 @@ class ServersViewModel(
             if (tcp) SshEndpoint(host, port) else null
         }.distinctBy { "${it.host}:${it.port}" }
 
-        if (endpoints.isEmpty()) return PING_NOT_AVAILABLE
+        if (endpoints.none()) return PING_NOT_AVAILABLE
 
         var best = Long.MAX_VALUE
         for (endpoint in endpoints) {
